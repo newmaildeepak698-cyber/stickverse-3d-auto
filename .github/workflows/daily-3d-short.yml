@@ -22,7 +22,7 @@ jobs:
 
       - name: Install Python dependencies
         run: |
-          pip install kaggle edge-tts faster-whisper "av<19" google-api-python-client google-auth-oauthlib google-genai
+          pip install kaggle edge-tts gTTS faster-whisper "av<19" google-api-python-client google-auth-oauthlib google-genai
 
       - name: 1. Generate Script & film.json
         env:
