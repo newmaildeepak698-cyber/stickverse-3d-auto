@@ -32,7 +32,7 @@ jobs:
 
       - name: Install Python & Node dependencies
         run: |
-          pip install edge-tts faster-whisper google-api-python-client google-auth-oauthlib google-genai
+          pip install edge-tts faster-whisper "av<19" google-api-python-client google-auth-oauthlib google-genai
           npm install puppeteer
 
       - name: 1. Generate Script & film.json
