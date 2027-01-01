@@ -46,7 +46,7 @@ Rules:
 def main():
     topic = os.environ.get("VIDEO_TOPIC", "Why mirrors seem to flip left and right, not up and down")
     response = client.models.generate_content(
-        model="gemini-2.5-flash",
+        model="gemini-3.5-flash-lite",
         contents=f"{PROMPT}\n\nTopic: {topic}",
         config=types.GenerateContentConfig(
             response_mime_type="application/json"
