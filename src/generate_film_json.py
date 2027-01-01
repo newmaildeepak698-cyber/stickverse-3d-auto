@@ -13,7 +13,7 @@ MODELS = [
     "gemini-2.5-flash",
 ]
 
-PROMPT = """You are a viral YouTube Shorts director making a 42-48 second comedic visual-joke Short (~34-38 shots) in the "ink-stickman" 2D comic style.
+PROMPT = """You are a viral YouTube Shorts director making a 42-48 second comedic visual-joke Short (~34-38 shots) in a hand-drawn 2D ink-stickman cartoon style.
 
 Return ONLY valid JSON with this exact schema:
 {
@@ -24,7 +24,7 @@ Return ONLY valid JSON with this exact schema:
     {
       "beat": 1,
       "narration": "Exact 1-4 word caption phrase.",
-      "image_prompt": "Danbooru-style tags describing ONLY this shot's subject, expression, pose, prop, and background. Always include: 2d comic illustration, bold black ink outlines, flat cel shading, expressive eyes, warm cream face (#F7F5F0), solid flat colors, storefront teal (#135155), warm paving (#E4C1A0), no 3d render, no photorealism.",
+      "image_prompt": "Short plain-English visual tags (max 35 words) describing ONLY the character, action, expression, prop, and background. Always use plain color names (no hex codes). Include: warm cream face, teal storefront, warm tan paving.",
       "motion": "zoom_in" or "zoom_out" or "pan_left" or "pan_right",
       "transition": "dissolve" or "cut"
     }
@@ -32,12 +32,14 @@ Return ONLY valid JSON with this exact schema:
 }
 
 Rules:
-- Recurring characters:
-  * Boy: yellow shirt (#FFB017), blue overalls (#136DAE), expressive ink stickman-cartoon face.
-  * Baker/rival: red shirt (#E03825), cream apron (#FFF3CF), slightly larger build.
-- Every shot must show a clear action, expression change (eyes first, then head/shoulders), or contact prop.
-- Use short, punchy 1-4 word phrases for "narration".
-- Do not include text/speech bubbles inside "image_prompt".
+- Recurring characters (use exact plain color names, NEVER hex codes):
+  * Boy: yellow shirt, blue overalls, expressive ink stickman cartoon face.
+  * Baker: red shirt, cream apron, slightly larger build, tall white hat.
+- Keep every "image_prompt" under 35 words so it fits inside CLIP's 77-token limit.
+- NEVER use the words: comic, manga, panel, split screen, anime, border, 3d, photorealistic, or hex codes like #FFB017.
+- Every shot must show a clear physical action, expression change (eyes first, then head/shoulders), or contact prop.
+- Use short, punchy 1-4 word phrases for "narration" (these become the burned-in captions).
+- Do not include text or speech bubbles inside "image_prompt".
 """
 
 def main():
