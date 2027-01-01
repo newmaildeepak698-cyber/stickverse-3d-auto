@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>StickVerse 3D Renderer</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 1080px;
+      height: 1920px;
+      overflow: hidden;
+      background: #4EA6BC;
+    }
+    canvas {
+      display: block;
+      position: absolute;
+      top: 0;
+      left: 0;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gl" width="1080" height="1920"></canvas>
+  <canvas id="captions" width="1080" height="1920"></canvas>
+
+  <script type="module">
+    import * as THREE from 'https://unpkg.com/three@0.170.0/build/three.module.js';
+
+    const W = 1080, H = 1920;
+    const glCanvas = document.getElementById('gl');
+    const capCanvas = document.getElementById('captions');
+    const ctx = capCanvas.getContext('2d');
+
+    const renderer = new THREE.WebGLRenderer({
+      canvas: glCanvas,
+      antialias: true,
+      preserveDrawingBuffer: true
+    });
+    renderer.setSize(W, H);
+    renderer.setPixelRatio(1);
+    renderer.toneMapping = THREE.AgXToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#4EA6BC'); // Signature teal backdrop
+
+    const camera = new THREE.PerspectiveCamera(40, W / H, 0.1, 100);
+    camera.position.set(0, 1.8, 5.5);
+
+    // Bright commercial studio lighting
+    const hemi = new THREE.HemisphereLight('#ffffff', '#3a7d8f', 1.1);
+    scene.add(hemi);
+
+    const key = new THREE.DirectionalLight('#fff8ee', 2.2);
+    key.position.set(3, 6, 4);
+    key.castShadow = true;
+    key.shadow.mapSize.set(2048, 2048);
+    scene.add(key);
+
+    // Floor plane
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(30, 30),
+      new THREE.MeshStandardMaterial({ color: '#4595aa', roughness: 0.75, metalness: 0.05 })
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    // Hero stand-in object (swap with Mixamo/GLB models later)
+    const heroGroup = new THREE.Group();
+    const pedestal = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.9, 1.0, 0.3, 48),
+      new THREE.MeshStandardMaterial({ color: '#F4F4F0', roughness: 0.35 })
+    );
+    pedestal.position.y = 0.15;
+    pedestal.receiveShadow = true;
+    pedestal.castShadow = true;
+    heroGroup.add(pedestal);
+
+    const hero = new THREE.Mesh(
+      new THREE.SphereGeometry(0.65, 64, 64),
+      new THREE.MeshStandardMaterial({ color: '#D7263D', roughness: 0.2, metalness: 0.1 })
+    );
+    hero.position.y = 1.25;
+    hero.castShadow = true;
+    heroGroup.add(hero);
+    scene.add(heroGroup);
+
+    let filmData = null;
+
+    window.loadFilm = (data) => {
+      filmData = data;
+      window.renderFrame(0);
+    };
+
+    function drawCaption(t) {
+      ctx.clearRect(0, 0, W, H);
+      if (!filmData || !filmData.phrases) return;
+      const phrase = filmData.phrases.find(p => t >= p.t[0] && t <= p.t[1]);
+      if (!phrase) return;
+
+      ctx.font = 'bold 70px Tahoma, Verdana, DejaVu Sans, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = '#000000';
+      ctx.shadowColor = 'rgba(0,0,0,0.6)';
+      ctx.shadowBlur = 4;
+      ctx.shadowOffsetX = 2;
+      ctx.shadowOffsetY = 2;
+
+      const y = H * 0.78; // 78% frame height per SKILL_3.md
+      ctx.strokeText(phrase.text, W / 2, y);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillText(phrase.text, W / 2, y);
+    }
+
+    // Deterministic frame-accurate render function
+    window.renderFrame = (frameIndex) => {
+      const fps = filmData?.fps || 29.97;
+      const t = frameIndex / fps;
+
+      // Continuous subtle camera push + arc (never static)
+      const angle = Math.sin(t * 0.5) * 0.35;
+      const dist = 5.5 - Math.sin(t * 0.3) * 0.6;
+      camera.position.set(Math.sin(angle) * dist, 1.85 + Math.sin(t * 0.4) * 0.12, Math.cos(angle) * dist);
+      camera.lookAt(0, 1.25, 0);
+
+      // Simple hero motion tied to time
+      hero.position.y = 1.25 + Math.sin(t * 2.2) * 0.12;
+      hero.rotation.y = t * 0.9;
+
+      renderer.render(scene, camera);
+      drawCaption(t);
+    };
+  </script>
+</body>
+</html>
