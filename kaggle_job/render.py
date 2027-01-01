@@ -1,150 +1,170 @@
 import json
 import os
 import subprocess
-import sys
-
-# Install latest diffusers with ZImagePipeline support
-subprocess.run(
-    [sys.executable, "-m", "pip", "install", "-q",
-     "git+https://github.com/huggingface/diffusers.git",
-     "transformers", "accelerate", "safetensors", "huggingface_hub"],
-    check=True
-)
-
+import zipfile
+from pathlib import Path
 import torch
-from diffusers import ZImagePipeline
+from PIL import Image
+from diffusers import Flux2KleinPipeline
 
-def find_file_ci(folder, stem, exts=(".mp3", ".wav")):
-    if not os.path.isdir(folder):
-        return None
-    stem_l = stem.lower()
-    for f in os.listdir(folder):
-        name, ext = os.path.splitext(f)
-        if name.lower() == stem_l and ext.lower() in exts:
-            return os.path.join(folder, f)
-    return None
+os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
 
-# Locate datasets
-ASSETS_ROOT = "/kaggle/input/stickverse-assets"
-if not os.path.isdir(os.path.join(ASSETS_ROOT, "sfx")) and os.path.isdir(ASSETS_ROOT):
-    for sub in os.listdir(ASSETS_ROOT):
-        cand = os.path.join(ASSETS_ROOT, sub)
-        if os.path.isdir(os.path.join(cand, "sfx")):
-            ASSETS_ROOT = cand
-            break
+INPUT_DIR = Path("/kaggle/input/stickverse-daily-input")
+ASSETS_DIR = Path("/kaggle/input/stickverse-assets")
+WORK_DIR = Path("/kaggle/working")
+REF_DIR = WORK_DIR / "refs"
+FRAMES_DIR = WORK_DIR / "frames"
+CLIPS_DIR = WORK_DIR / "clips"
 
-SFX_DIR = os.path.join(ASSETS_ROOT, "sfx")
-DAILY_ROOT = "/kaggle/input/stickverse-daily-input"
+REF_DIR.mkdir(parents=True, exist_ok=True)
+FRAMES_DIR.mkdir(parents=True, exist_ok=True)
+CLIPS_DIR.mkdir(parents=True, exist_ok=True)
 
-with open(os.path.join(DAILY_ROOT, "film.json"), "r", encoding="utf-8") as f:
-    film = json.load(f)
+def load_style_refs(max_refs=2):
+    zip_path = ASSETS_DIR / "ref.zip"
+    if zip_path.exists():
+        with zipfile.ZipFile(zip_path, "r") as z:
+            z.extractall(REF_DIR)
+        search_dir = REF_DIR
+    else:
+        search_dir = ASSETS_DIR
 
-vo_path = os.path.join(DAILY_ROOT, "vo.mp3")
-res = subprocess.run(
-    ["ffprobe", "-v", "error", "-show_entries", "format=duration",
-     "-of", "default=noprint_wrappers=1:nokey=1", vo_path],
-    capture_output=True, text=True
-)
-total_sec = float(res.stdout.strip()) if res.stdout.strip() else 28.0
-beats = film.get("beats", [])
-n_beats = max(1, len(beats))
-beat_dur = total_sec / n_beats
-fps = 30
-frames_per_beat = int(round(beat_dur * fps))
+    imgs = sorted(search_dir.rglob("study-*.jpg"))
+    refs = []
+    for p in imgs[:max_refs]:
+        refs.append(Image.open(p).convert("RGB").resize((512, 512)))
+    print(f"Loaded {len(refs)} reference image(s) from ref.zip")
+    return refs
 
-print(f"Loading Z-Image-Turbo on T4 GPU for {n_beats} beats ({total_sec:.1f}s total)...")
-pipe = ZImagePipeline.from_pretrained(
-    "Tongyi-MAI/Z-Image-Turbo",
-    torch_dtype=torch.bfloat16,
-)
-pipe.enable_model_cpu_offload()
+def get_audio_duration(path):
+    out = subprocess.check_output([
+        "ffprobe", "-v", "error", "-show_entries", "format=duration",
+        "-of", "default=noprint_wrappers=1:nokey=1", str(path)
+    ]).decode().strip()
+    return float(out)
 
-os.makedirs("/tmp/frames", exist_ok=True)
-clip_paths = []
+def make_srt(beats, shot_dur, srt_path):
+    def fmt(sec):
+        h = int(sec // 3600)
+        m = int((sec % 3600) // 60)
+        s = int(sec % 60)
+        ms = int((sec - int(sec)) * 1000)
+        return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
-for i, b in enumerate(beats):
-    prompt = b.get("image_prompt", b.get("narration", ""))
-    img_path = f"/tmp/frames/beat_{i:02d}.png"
-    print(f"Generating beat {i+1}/{n_beats}: {prompt[:80]}...")
+    lines = []
+    t = 0.0
+    for i, b in enumerate(beats, 1):
+        text = b.get("narration", "").strip()
+        if text:
+            lines.append(f"{i}\n{fmt(t)} --> {fmt(t + shot_dur)}\n{text}\n")
+        t += shot_dur
+    srt_path.write_text("\n".join(lines), encoding="utf-8")
 
-    image = pipe(
-        prompt=prompt,
-        height=1344,
-        width=768,
-        num_inference_steps=9,
-        guidance_scale=0.0,
-        generator=torch.Generator("cpu").manual_seed(42 + i),
-    ).images[0]
-    image.save(img_path)
+def main():
+    film = json.loads((INPUT_DIR / "film.json").read_text(encoding="utf-8"))
+    vo_path = INPUT_DIR / "vo.mp3"
+    beats = film["beats"]
+    n_beats = len(beats)
 
-    # Smooth Ken Burns motion -> 1080x1920 vertical clip
-    motion = b.get("motion", "zoom_in")
-    if motion == "zoom_out":
-        zp = f"zoompan=z='if(eq(on,1),1.15,max(1.0,zoom-0.0012))':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames_per_beat}:s=1080x1920:fps={fps}"
-    elif motion == "pan_left":
-        zp = f"zoompan=z='1.12':x='max(0,(iw-iw/zoom)*(1-on/{frames_per_beat}))':y='ih/2-(ih/zoom/2)':d={frames_per_beat}:s=1080x1920:fps={fps}"
-    elif motion == "pan_right":
-        zp = f"zoompan=z='1.12':x='min(iw-iw/zoom,(iw-iw/zoom)*(on/{frames_per_beat}))':y='ih/2-(ih/zoom/2)':d={frames_per_beat}:s=1080x1920:fps={fps}"
-    else:  # zoom_in
-        zp = f"zoompan=z='min(zoom+0.0012,1.15)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames_per_beat}:s=1080x1920:fps={fps}"
+    total_sec = get_audio_duration(vo_path)
+    shot_dur = max(0.8, total_sec / n_beats)
+    fps = 30
+    frames_per_shot = max(1, int(round(shot_dur * fps)))
 
-    clip_path = f"/tmp/frames/clip_{i:02d}.mp4"
+    print(f"Loading FLUX.2 [klein] 4B on T4 for {n_beats} shots ({total_sec:.1f}s total, {shot_dur:.2f}s/shot)...")
+    pipe = Flux2KleinPipeline.from_pretrained(
+        "black-forest-labs/FLUX.2-klein-4B",
+        torch_dtype=torch.float16,
+    )
+    pipe.enable_sequential_cpu_offload()
+    if hasattr(pipe, "enable_vae_tiling"):
+        pipe.enable_vae_tiling()
+
+    style_refs = load_style_refs(max_refs=2)
+
+    for i, b in enumerate(beats):
+        img_path = FRAMES_DIR / f"shot_{i:03d}.png"
+        prompt = b["image_prompt"]
+        print(f"[{i+1}/{n_beats}] Generating: {prompt[:80]}...")
+
+        kwargs = dict(
+            prompt=prompt,
+            height=1024,
+            width=576,
+            num_inference_steps=4,
+            guidance_scale=1.0,
+            generator=torch.Generator("cpu").manual_seed(100 + i),
+        )
+        if style_refs:
+            kwargs["image"] = style_refs
+
+        img = pipe(**kwargs).images[0]
+        img.save(img_path)
+        torch.cuda.empty_cache()
+
+        # Build moving clip with FFmpeg zoompan
+        motion = b.get("motion", "zoom_in")
+        if motion == "zoom_out":
+            zp = f"z='if(lte(zoom,1.0),1.15,max(1.001,zoom-0.002))':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
+        elif motion == "pan_left":
+            zp = f"z='1.12':x='max(0,(iw-iw/zoom)*(1-on/{frames_per_shot}))':y='ih/2-(ih/zoom/2)'"
+        elif motion == "pan_right":
+            zp = f"z='1.12':x='min(iw-iw/zoom,(iw-iw/zoom)*(on/{frames_per_shot}))':y='ih/2-(ih/zoom/2)'"
+        else:
+            zp = f"z='min(zoom+0.002,1.15)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
+
+        # Subtle motion blur at start/end if whip transition
+        vf = f"scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,zoompan={zp}:d={frames_per_shot}:s=1080x1920:fps={fps}"
+        if b.get("transition") == "whip":
+            vf += f",boxblur=lr=12:lp=1:enable='lte(n,3)+gte(n,{frames_per_shot-4})'"
+
+        clip_path = CLIPS_DIR / f"clip_{i:03d}.mp4"
+        subprocess.run([
+            "ffmpeg", "-y", "-loop", "1", "-i", str(img_path),
+            "-vf", vf, "-t", f"{shot_dur:.3f}",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "fast",
+            str(clip_path)
+        ], check=True)
+
+    # Concat all clips
+    concat_file = WORK_DIR / "concat.txt"
+    concat_file.write_text(
+        "\n".join(f"file '{CLIPS_DIR / f'clip_{i:03d}.mp4'}'" for i in range(n_beats)),
+        encoding="utf-8"
+    )
+    silent_video = WORK_DIR / "silent.mp4"
     subprocess.run([
-        "ffmpeg", "-y", "-loop", "1", "-i", img_path,
-        "-vf", f"scale=1200:-1,{zp},format=yuv420p",
-        "-t", f"{beat_dur:.3f}",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-        clip_path
+        "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_file),
+        "-c", "copy", str(silent_video)
     ], check=True)
-    clip_paths.append(clip_path)
 
-# Concatenate all beat clips
-concat_list = "/tmp/frames/concat.txt"
-with open(concat_list, "w", encoding="utf-8") as f:
-    for c in clip_paths:
-        f.write(f"file '{c}'\n")
+    # Captions: White bold humanist sans, black outline, centered at ~78% height
+    srt_path = WORK_DIR / "captions.srt"
+    make_srt(beats, shot_dur, srt_path)
+    style = "FontName=DejaVu Sans,FontSize=20,Bold=1,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,Outline=2,Shadow=1,Alignment=2,MarginV=422"
 
-raw_video = "/tmp/raw_ai_video.mp4"
-subprocess.run([
-    "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", concat_list,
-    "-c", "copy", raw_video
-], check=True)
+    bgm_path = ASSETS_DIR / "bgm.mp3"
+    output_mp4 = WORK_DIR / "output.mp4"
 
-# Mix VO + BGM + per-beat SFX
-bgm_path = find_file_ci(SFX_DIR, "bgm")
-final_mp4 = "/kaggle/working/output.mp4"
+    if bgm_path.exists():
+        subprocess.run([
+            "ffmpeg", "-y", "-i", str(silent_video), "-i", str(vo_path), "-stream_loop", "-1", "-i", str(bgm_path),
+            "-filter_complex",
+            f"[0:v]subtitles={srt_path}:force_style='{style}'[v];[2:a]volume=0.22[bgm];[1:a][bgm]amix=inputs=2:duration=first:dropout_transition=2[a]",
+            "-map", "[v]", "-map", "[a]",
+            "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "192k", "-shortest", str(output_mp4)
+        ], check=True)
+    else:
+        subprocess.run([
+            "ffmpeg", "-y", "-i", str(silent_video), "-i", str(vo_path),
+            "-vf", f"subtitles={srt_path}:force_style='{style}'",
+            "-map", "0:v", "-map", "1:a",
+            "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "192k", "-shortest", str(output_mp4)
+        ], check=True)
 
-inputs = ["-i", raw_video, "-i", vo_path]
-filter_parts = ["[1:a]volume=1.0[vo]"]
-mix_labels = ["[vo]"]
-idx = 2
+    print(f"Done! Saved final Short to {output_mp4}")
 
-if bgm_path:
-    inputs += ["-stream_loop", "-1", "-i", bgm_path]
-    filter_parts.append(f"[{idx}:a]volume=0.14[bgm]")
-    mix_labels.append("[bgm]")
-    idx += 1
-
-for i, b in enumerate(beats):
-    sfx_name = b.get("sfx", "none")
-    if sfx_name and sfx_name != "none":
-        s_path = find_file_ci(SFX_DIR, sfx_name)
-        if s_path:
-            delay_ms = int(i * beat_dur * 1000)
-            inputs += ["-i", s_path]
-            filter_parts.append(f"[{idx}:a]adelay={delay_ms}|{delay_ms},volume=0.55[s{i}]")
-            mix_labels.append(f"[s{i}]")
-            idx += 1
-
-filter_parts.append(f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=first[aout]")
-
-subprocess.run(
-    ["ffmpeg", "-y"] + inputs + [
-        "-filter_complex", ";".join(filter_parts),
-        "-map", "0:v", "-map", "[aout]",
-        "-c:v", "copy", "-c:a", "aac", "-shortest", final_mp4
-    ],
-    check=True
-)
-
-print(f"Done! Saved {final_mp4}")
+if __name__ == "__main__":
+    main()
