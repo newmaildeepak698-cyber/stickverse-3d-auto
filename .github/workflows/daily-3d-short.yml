@@ -1,0 +1,54 @@
+name: Daily Photoreal 3D Short
+
+on:
+  schedule:
+    # 06:30 UTC = 12:00 PM IST (gives 30 min buffer to finish by 12:30 PM IST)
+    - cron: '30 6 * * *'
+  workflow_dispatch: # 1-click manual test button
+
+jobs:
+  render-and-upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 28
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install FFmpeg & Headless WebGL (SwiftShader)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg libgl1-mesa-dri libegl1 mesa-utils
+
+      - name: Install Python & Node dependencies
+        run: |
+          pip install edge-tts faster-whisper google-api-python-client google-auth-oauthlib google-genai
+          npm install puppeteer
+
+      - name: 1. Generate Script & film.json
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: python src/generate_film_json.py
+
+      - name: 2. Generate Voiceover & Word Timestamps
+        run: python src/generate_audio.py
+
+      - name: 3. Render Three.js 3D Frames & Mux MP4
+        run: node src/render_frames.mjs
+
+      - name: 4. Upload to YouTube Shorts
+        env:
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+        run: python src/upload_youtube.py
