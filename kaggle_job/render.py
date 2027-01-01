@@ -2,40 +2,25 @@ import gc
 import json
 import os
 import subprocess
-import zipfile
 from pathlib import Path
 import torch
-from PIL import Image
-from diffusers import Flux2KleinPipeline
+from diffusers import StableDiffusionXLPipeline, EulerAncestralDiscreteScheduler
 
 os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
 
 INPUT_DIR = Path("/kaggle/input/stickverse-daily-input")
 ASSETS_DIR = Path("/kaggle/input/stickverse-assets")
 WORK_DIR = Path("/kaggle/working")
-REF_DIR = WORK_DIR / "refs"
 FRAMES_DIR = WORK_DIR / "frames"
 CLIPS_DIR = WORK_DIR / "clips"
 
-REF_DIR.mkdir(parents=True, exist_ok=True)
 FRAMES_DIR.mkdir(parents=True, exist_ok=True)
 CLIPS_DIR.mkdir(parents=True, exist_ok=True)
 
-def load_style_refs(max_refs=1):
-    zip_path = ASSETS_DIR / "ref.zip"
-    if zip_path.exists():
-        with zipfile.ZipFile(zip_path, "r") as z:
-            z.extractall(REF_DIR)
-        search_dir = REF_DIR
-    else:
-        search_dir = ASSETS_DIR
-
-    imgs = sorted(search_dir.rglob("study-*.jpg"))
-    refs = []
-    for p in imgs[:max_refs]:
-        refs.append(Image.open(p).convert("RGB").resize((384, 384)))
-    print(f"Loaded {len(refs)} reference image(s) from ref.zip")
-    return refs
+NEGATIVE_PROMPT = (
+    "3d render, photorealistic, realistic skin, photo, photography, blurry, lowres, "
+    "bad anatomy, bad hands, extra digits, text, watermark, speech bubble, logo, nsfw"
+)
 
 def get_audio_duration(path):
     out = subprocess.check_output([
@@ -72,38 +57,31 @@ def main():
     fps = 30
     frames_per_shot = max(1, int(round(shot_dur * fps)))
 
-    print(f"Loading FLUX.2 [klein] 4B on T4 for {n_beats} shots ({total_sec:.1f}s total, {shot_dur:.2f}s/shot)...")
-    pipe = Flux2KleinPipeline.from_pretrained(
-        "black-forest-labs/FLUX.2-klein-4B",
-        dtype=torch.float16,
+    print(f"Loading Animagine XL 3.1 (SDXL fp16) on T4 for {n_beats} shots ({total_sec:.1f}s total)...")
+    pipe = StableDiffusionXLPipeline.from_pretrained(
+        "cagliostrolab/animagine-xl-3.1",
+        torch_dtype=torch.float16,
+        use_safetensors=True,
     )
-    pipe.enable_sequential_cpu_offload()
-    if hasattr(pipe, "enable_attention_slicing"):
-        pipe.enable_attention_slicing("max")
-    if hasattr(pipe, "enable_vae_slicing"):
-        pipe.enable_vae_slicing()
+    pipe.scheduler = EulerAncestralDiscreteScheduler.from_config(pipe.scheduler.config)
+    pipe.to("cuda")
     if hasattr(pipe, "enable_vae_tiling"):
         pipe.enable_vae_tiling()
 
-    style_refs = load_style_refs(max_refs=1)
-
     for i, b in enumerate(beats):
         img_path = FRAMES_DIR / f"shot_{i:03d}.png"
-        prompt = b["image_prompt"]
-        print(f"[{i+1}/{n_beats}] Generating: {prompt[:80]}...")
+        prompt = f"masterpiece, best quality, very aesthetic, {b['image_prompt']}"
+        print(f"[{i+1}/{n_beats}] Generating: {b['narration']}")
 
-        kwargs = dict(
+        img = pipe(
             prompt=prompt,
-            height=896,
-            width=512,
-            num_inference_steps=4,
-            guidance_scale=1.0,
-            generator=torch.Generator("cpu").manual_seed(100 + i),
-        )
-        if style_refs:
-            kwargs["image"] = style_refs
-
-        img = pipe(**kwargs).images[0]
+            negative_prompt=NEGATIVE_PROMPT,
+            width=832,
+            height=1216,
+            num_inference_steps=20,
+            guidance_scale=7.0,
+            generator=torch.Generator("cuda").manual_seed(42 + i),
+        ).images[0]
         img.save(img_path)
         del img
         gc.collect()
@@ -111,18 +89,15 @@ def main():
 
         motion = b.get("motion", "zoom_in")
         if motion == "zoom_out":
-            zp = "z='if(lte(zoom,1.0),1.15,max(1.001,zoom-0.002))':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
+            zp = "z='if(lte(zoom,1.0),1.12,max(1.001,zoom-0.002))':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
         elif motion == "pan_left":
-            zp = f"z='1.12':x='max(0,(iw-iw/zoom)*(1-on/{frames_per_shot}))':y='ih/2-(ih/zoom/2)'"
+            zp = f"z='1.10':x='max(0,(iw-iw/zoom)*(1-on/{frames_per_shot}))':y='ih/2-(ih/zoom/2)'"
         elif motion == "pan_right":
-            zp = f"z='1.12':x='min(iw-iw/zoom,(iw-iw/zoom)*(on/{frames_per_shot}))':y='ih/2-(ih/zoom/2)'"
+            zp = f"z='1.10':x='min(iw-iw/zoom,(iw-iw/zoom)*(on/{frames_per_shot}))':y='ih/2-(ih/zoom/2)'"
         else:
-            zp = "z='min(zoom+0.002,1.15)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
+            zp = "z='min(zoom+0.002,1.12)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
 
         vf = f"scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,zoompan={zp}:d={frames_per_shot}:s=1080x1920:fps={fps}"
-        if b.get("transition") == "whip":
-            vf += f",boxblur=lr=12:lp=1:enable='lte(n,3)+gte(n,{frames_per_shot-4})'"
-
         clip_path = CLIPS_DIR / f"clip_{i:03d}.mp4"
         subprocess.run([
             "ffmpeg", "-y", "-loop", "1", "-i", str(img_path),
@@ -142,9 +117,10 @@ def main():
         "-c", "copy", str(silent_video)
     ], check=True)
 
+    # Captions per SKILL_2.md: White bold sans, thick black stroke, centered at 70.3% height
     srt_path = WORK_DIR / "captions.srt"
     make_srt(beats, shot_dur, srt_path)
-    style = "FontName=DejaVu Sans,FontSize=20,Bold=1,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,Outline=2,Shadow=1,Alignment=2,MarginV=422"
+    style = "FontName=DejaVu Sans,FontSize=22,Bold=1,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,Outline=3,Shadow=1,Alignment=2,MarginV=570"
 
     bgm_path = ASSETS_DIR / "bgm.mp3"
     output_mp4 = WORK_DIR / "output.mp4"
@@ -153,7 +129,7 @@ def main():
         subprocess.run([
             "ffmpeg", "-y", "-i", str(silent_video), "-i", str(vo_path), "-stream_loop", "-1", "-i", str(bgm_path),
             "-filter_complex",
-            f"[0:v]subtitles={srt_path}:force_style='{style}'[v];[2:a]volume=0.22[bgm];[1:a][bgm]amix=inputs=2:duration=first:dropout_transition=2[a]",
+            f"[0:v]subtitles={srt_path}:force_style='{style}'[v];[2:a]volume=0.20[bgm];[1:a][bgm]amix=inputs=2:duration=first:dropout_transition=2[a]",
             "-map", "[v]", "-map", "[a]",
             "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "192k", "-shortest", str(output_mp4)
