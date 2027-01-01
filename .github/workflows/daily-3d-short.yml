@@ -56,13 +56,13 @@ jobs:
         run: |
           kaggle kernels push -p kaggle_job -t 1800
           while true; do
-            STATUS=$(kaggle kernels status ${KAGGLE_USERNAME}/stickverse-blender-render)
+            STATUS=$(kaggle kernels status ${KAGGLE_USERNAME}/stickverse-ai-render)
             echo "$STATUS"
             echo "$STATUS" | grep -qi "complete" && break
             echo "$STATUS" | grep -qi "error" && exit 1
             sleep 30
           done
-          kaggle kernels output ${KAGGLE_USERNAME}/stickverse-blender-render -p .
+          kaggle kernels output ${KAGGLE_USERNAME}/stickverse-ai-render -p .
 
       - name: 5. Upload to YouTube Shorts
         env:
