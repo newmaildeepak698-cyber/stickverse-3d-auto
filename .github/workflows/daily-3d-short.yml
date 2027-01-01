@@ -41,8 +41,8 @@ jobs:
           while true; do
             STATUS=$(kaggle kernels status deepakvkumar/stickverse-blender-render)
             echo "$STATUS"
-            echo "$STATUS" | grep -q "complete" && break
-            echo "$STATUS" | grep -q "error" && exit 1
+            echo "$STATUS" | grep -qi "complete" && break
+            echo "$STATUS" | grep -qi "error" && exit 1
             sleep 30
           done
           kaggle kernels output deepakvkumar/stickverse-blender-render -p .
