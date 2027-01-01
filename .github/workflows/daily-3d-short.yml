@@ -1,8 +1,8 @@
-name: Daily Photoreal 3D Short
+name: Daily Blender 3D Short
 
 on:
   schedule:
-    # 06:30 UTC = 12:00 PM IST (gives 30 min buffer to finish by 12:30 PM IST)
+    # 06:30 UTC = 12:00 PM IST (30 min buffer to finish before 12:30 PM IST)
     - cron: '30 6 * * *'
   workflow_dispatch: # 1-click manual test button
 
@@ -15,25 +15,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
-      - name: Install FFmpeg & Headless WebGL (SwiftShader)
+      - name: Install Python dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg libgl1-mesa-dri libegl1 mesa-utils
-
-      - name: Install Python & Node dependencies
-        run: |
-          pip install edge-tts faster-whisper "av<19" google-api-python-client google-auth-oauthlib google-genai
-          npm install puppeteer
+          pip install kaggle edge-tts faster-whisper "av<19" google-api-python-client google-auth-oauthlib google-genai
 
       - name: 1. Generate Script & film.json
         env:
@@ -43,8 +32,20 @@ jobs:
       - name: 2. Generate Voiceover & Word Timestamps
         run: python src/generate_audio.py
 
-      - name: 3. Render Three.js 3D Frames & Mux MP4
-        run: node src/render_frames.mjs
+      - name: 3. Render in Blender on Kaggle GPU
+        env:
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+        run: |
+          kaggle kernels push -p kaggle_job -t 1800
+          while true; do
+            STATUS=$(kaggle kernels status deepakvkumar/stickverse-blender-render)
+            echo "$STATUS"
+            echo "$STATUS" | grep -q "complete" && break
+            echo "$STATUS" | grep -q "error" && exit 1
+            sleep 30
+          done
+          kaggle kernels output deepakvkumar/stickverse-blender-render -p .
 
       - name: 4. Upload to YouTube Shorts
         env:
