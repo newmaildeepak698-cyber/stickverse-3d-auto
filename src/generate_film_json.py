@@ -5,35 +5,22 @@ from google.genai import types
 
 client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
 
-ANIMATIONS = [
-    "idle", "fall", "laugh", "look_around", "mind_blown", "point",
-    "run", "scared", "shocked", "shrug", "talk", "thumbs_up", "walk", "wave"
-]
-
-PROPS = [
-    "battery", "brain", "car", "clock", "earth", "fire", "laptop", "lock",
-    "microscope", "money", "phone", "rocket", "scale", "skull", "trophy", "warning_sign"
-]
-
-CAMERAS = ["wide", "close_up", "whip_pan", "orbit", "low_angle"]
 SFX = ["boom", "ding", "glitch", "pop", "tick", "whoosh", "none"]
 
-PROMPT = f"""You are a viral 3D explainer YouTube Shorts director (Zack D. Films style pacing).
-Create a punchy, mind-blowing 25-32 second explainer script with EXACTLY 5 beats.
+PROMPT = f"""You are a viral YouTube Shorts director (Zack D. Films style pacing and storytelling).
+Create a punchy, mind-blowing 25-32 second Short with EXACTLY 6 beats.
 Return ONLY valid JSON with this exact schema:
 
 {{
   "title": "Catchy Short title under 70 chars #shorts",
   "description": "Short description with 3 hashtags",
-  "vo_text": "Full continuous narration text across all 5 beats (65-85 words total).",
+  "vo_text": "Full continuous narration text across all 6 beats (65-85 words total).",
   "beats": [
     {{
       "beat": 1,
       "narration": "Exact sentence(s) for this beat.",
-      "animation": "one of {ANIMATIONS}",
-      "prop": "one of {PROPS}",
-      "camera": "one of {CAMERAS}",
-      "label": "Short 1-3 word 3D callout text (e.g. '300 PSI' or 'BIG LIE')",
+      "image_prompt": "Detailed 3D stylized cinematic render description that literally shows what happens in this beat. Include subject, action, lighting, angle, and '3D stylized Pixar/Unreal Engine explainer render, dramatic studio lighting, vertical 9:16 composition, no text, no watermark'.",
+      "motion": "zoom_in" or "zoom_out" or "pan_left" or "pan_right",
       "sfx": "one of {SFX}"
     }}
   ]
@@ -41,8 +28,8 @@ Return ONLY valid JSON with this exact schema:
 
 Rules:
 - Hook must grab attention in the first 2 seconds.
-- Pick a DIFFERENT prop and animation when the story shifts.
-- Keep `label` uppercase, punchy, max 16 characters.
+- Every `image_prompt` must visually match its exact `narration` sentence with zero generic filler.
+- Keep the visual style consistent across all 6 beats (crisp 3D stylized explainer aesthetic, vibrant lighting).
 """
 
 def main():
