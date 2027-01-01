@@ -2,9 +2,9 @@ name: Daily Blender 3D Short
 
 on:
   schedule:
-    # 06:30 UTC = 12:00 PM IST (30 min buffer to finish before 12:30 PM IST)
+    # 06:30 UTC = 12:00 PM IST
     - cron: '30 6 * * *'
-  workflow_dispatch: # 1-click manual test button
+  workflow_dispatch:
 
 jobs:
   render-and-upload:
@@ -32,22 +32,39 @@ jobs:
       - name: 2. Generate Voiceover & Word Timestamps
         run: python src/generate_audio.py
 
-      - name: 3. Render in Blender on Kaggle GPU
+      - name: 3. Upload Daily Input (film.json + vo.mp3 + words.json) to Kaggle
+        env:
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+        run: |
+          mkdir -p daily_input
+          cp film.json vo.mp3 words.json daily_input/ 2>/dev/null || cp film.json vo.mp3 daily_input/
+          cat <<EOF > daily_input/dataset-metadata.json
+          {
+            "title": "stickverse-daily-input",
+            "id": "${KAGGLE_USERNAME}/stickverse-daily-input",
+            "licenses": [{"name": "CC0-1.0"}]
+          }
+          EOF
+          kaggle datasets version -p daily_input -m "daily update" || kaggle datasets create -p daily_input
+          sleep 15
+
+      - name: 4. Render Studio 3D Video in Blender on Kaggle T4 GPU
         env:
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
           KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
         run: |
           kaggle kernels push -p kaggle_job -t 1800
           while true; do
-            STATUS=$(kaggle kernels status deepakvkumar/stickverse-blender-render)
+            STATUS=$(kaggle kernels status ${KAGGLE_USERNAME}/stickverse-blender-render)
             echo "$STATUS"
             echo "$STATUS" | grep -qi "complete" && break
             echo "$STATUS" | grep -qi "error" && exit 1
             sleep 30
           done
-          kaggle kernels output deepakvkumar/stickverse-blender-render -p .
+          kaggle kernels output ${KAGGLE_USERNAME}/stickverse-blender-render -p .
 
-      - name: 4. Upload to YouTube Shorts
+      - name: 5. Upload to YouTube Shorts
         env:
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
