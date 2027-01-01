@@ -13,31 +13,37 @@ MODELS = [
     "gemini-2.5-flash",
 ]
 
-SFX = ["boom", "ding", "glitch", "pop", "tick", "whoosh", "none"]
+SFX = ["whoosh", "pop", "ding", "boom", "tick", "glitch", "none"]
 
-PROMPT = f"""You are a viral YouTube Shorts director (Zack D. Films style pacing and storytelling).
-Create a punchy, mind-blowing 25-32 second Short with EXACTLY 6 beats.
+PROMPT = f"""You are a viral YouTube Shorts director following a strict Photoreal 3D Explainer style.
+Create a punchy, mind-blowing 42-48 second Short (~36-38 shots, ~1.2s per shot) in second-person ("you").
+
 Return ONLY valid JSON with this exact schema:
-
 {{
   "title": "Catchy Short title under 70 chars #shorts",
   "description": "Short description with 3 hashtags",
-  "vo_text": "Full continuous narration text across all 6 beats (65-85 words total).",
+  "vo_text": "Continuous narration text (115-125 words total, ~2.6-2.75 words/s). Connectors: but/so/and/because/which. One stressed word in CAPS. No intro, no 'did you know', no CTA.",
   "beats": [
     {{
       "beat": 1,
-      "narration": "Exact sentence(s) for this beat.",
-      "image_prompt": "Detailed 3D stylized cinematic render description that literally shows what happens in this beat. Include subject, action, lighting, angle, and '3D stylized Pixar/Unreal Engine explainer render, dramatic studio lighting, vertical 9:16 composition, no text, no watermark'.",
+      "narration": "Exact 1-4 word caption phrase spoken here.",
+      "image_prompt": "Literal visual action matching the narration. Bright commercial realism, physically based materials, soft high-key light, brand teal walls (#4EA6BC), saturated solid-color casual clothing (lime green tee or light-blue polo with jeans), stylized-realistic adult human, no outlines, no toon shading, vertical 9:16 composition, no watermark.",
       "motion": "zoom_in" or "zoom_out" or "pan_left" or "pan_right",
+      "transition": "whip" or "cut",
       "sfx": "one of {SFX}"
     }}
   ]
 }}
 
-Rules:
-- Hook must grab attention in the first 2 seconds.
-- Every `image_prompt` must visually match its exact `narration` sentence with zero generic filler.
-- Keep the visual style consistent across all 6 beats (crisp 3D stylized explainer aesthetic, vibrant lighting).
+Structure rules:
+- Beat 1-4 (HOOK, 0-10%): Scenario + twist ("but...") inside the first 3 seconds.
+- Beat 5-11 (FIRST_PAYOFF, 10-30%): Immediate result.
+- Beat 12-17 (TURN, 30-45%): Why / reveal.
+- Beat 18-27 (ESCALATE, 45-70%): Scale up the consequence.
+- Beat 28-38 (REVERSAL, 70-100%): The "but..." twist ending.
+- Use readable props for numbers/claims (price tags, calendars, signs, counters).
+- Every shot must have a concrete, literal visual matching its exact caption phrase.
+- Never render real identifiable people or third-party creator names/logos.
 """
 
 def main():
@@ -51,13 +57,13 @@ def main():
                     contents=PROMPT,
                     config=types.GenerateContentConfig(
                         response_mime_type="application/json",
-                        temperature=0.9,
+                        temperature=0.85,
                     ),
                 )
                 data = json.loads(resp.text)
                 with open("film.json", "w", encoding="utf-8") as f:
                     json.dump(data, f, indent=2)
-                print(f"Generated film.json with {model_name}: {data['title']}")
+                print(f"Generated film.json ({len(data['beats'])} shots): {data['title']}")
                 return
             except ServerError as e:
                 last_err = e
