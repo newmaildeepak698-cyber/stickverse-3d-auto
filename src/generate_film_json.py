@@ -13,37 +13,31 @@ MODELS = [
     "gemini-2.5-flash",
 ]
 
-SFX = ["whoosh", "pop", "ding", "boom", "tick", "glitch", "none"]
-
-PROMPT = f"""You are a viral YouTube Shorts director following a strict Photoreal 3D Explainer style.
-Create a punchy, mind-blowing 42-48 second Short (~36-38 shots, ~1.2s per shot) in second-person ("you").
+PROMPT = """You are a viral YouTube Shorts director making a 42-48 second comedic visual-joke Short (~34-38 shots) in the "ink-stickman" 2D comic style.
 
 Return ONLY valid JSON with this exact schema:
-{{
+{
   "title": "Catchy Short title under 70 chars #shorts",
   "description": "Short description with 3 hashtags",
-  "vo_text": "Continuous narration text (115-125 words total, ~2.6-2.75 words/s). Connectors: but/so/and/because/which. One stressed word in CAPS. No intro, no 'did you know', no CTA.",
+  "vo_text": "Continuous narration text (110-125 words total, ~2.6 words/s). Conversational, witty, visual joke. No intro, no CTA.",
   "beats": [
-    {{
+    {
       "beat": 1,
-      "narration": "Exact 1-4 word caption phrase spoken here.",
-      "image_prompt": "Literal visual action matching the narration. Bright commercial realism, physically based materials, soft high-key light, brand teal walls (#4EA6BC), saturated solid-color casual clothing (lime green tee or light-blue polo with jeans), stylized-realistic adult human, no outlines, no toon shading, vertical 9:16 composition, no watermark.",
+      "narration": "Exact 1-4 word caption phrase.",
+      "image_prompt": "Danbooru-style tags describing ONLY this shot's subject, expression, pose, prop, and background. Always include: 2d comic illustration, bold black ink outlines, flat cel shading, expressive eyes, warm cream face (#F7F5F0), solid flat colors, storefront teal (#135155), warm paving (#E4C1A0), no 3d render, no photorealism.",
       "motion": "zoom_in" or "zoom_out" or "pan_left" or "pan_right",
-      "transition": "whip" or "cut",
-      "sfx": "one of {SFX}"
-    }}
+      "transition": "dissolve" or "cut"
+    }
   ]
-}}
+}
 
-Structure rules:
-- Beat 1-4 (HOOK, 0-10%): Scenario + twist ("but...") inside the first 3 seconds.
-- Beat 5-11 (FIRST_PAYOFF, 10-30%): Immediate result.
-- Beat 12-17 (TURN, 30-45%): Why / reveal.
-- Beat 18-27 (ESCALATE, 45-70%): Scale up the consequence.
-- Beat 28-38 (REVERSAL, 70-100%): The "but..." twist ending.
-- Use readable props for numbers/claims (price tags, calendars, signs, counters).
-- Every shot must have a concrete, literal visual matching its exact caption phrase.
-- Never render real identifiable people or third-party creator names/logos.
+Rules:
+- Recurring characters:
+  * Boy: yellow shirt (#FFB017), blue overalls (#136DAE), expressive ink stickman-cartoon face.
+  * Baker/rival: red shirt (#E03825), cream apron (#FFF3CF), slightly larger build.
+- Every shot must show a clear action, expression change (eyes first, then head/shoulders), or contact prop.
+- Use short, punchy 1-4 word phrases for "narration".
+- Do not include text/speech bubbles inside "image_prompt".
 """
 
 def main():
@@ -68,7 +62,7 @@ def main():
             except ServerError as e:
                 last_err = e
                 wait = 5 * attempt
-                print(f"{model_name} returned 503/5xx, waiting {wait}s...")
+                print(f"{model_name} returned 5xx, waiting {wait}s...")
                 time.sleep(wait)
             except Exception as e:
                 last_err = e
