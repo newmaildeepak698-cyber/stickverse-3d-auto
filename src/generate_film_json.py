@@ -1,9 +1,17 @@
 import json
 import os
+import time
 from google import genai
 from google.genai import types
+from google.genai.errors import ServerError
 
 client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+
+MODELS = [
+    "gemini-3.5-flash-lite",
+    "gemini-3.8-flash",
+    "gemini-2.5-flash",
+]
 
 SFX = ["boom", "ding", "glitch", "pop", "tick", "whoosh", "none"]
 
@@ -33,18 +41,35 @@ Rules:
 """
 
 def main():
-    resp = client.models.generate_content(
-        model="gemini-3.5-flash-lite",
-        contents=PROMPT,
-        config=types.GenerateContentConfig(
-            response_mime_type="application/json",
-            temperature=0.9,
-        ),
-    )
-    data = json.loads(resp.text)
-    with open("film.json", "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2)
-    print(f"Generated film.json: {data['title']}")
+    last_err = None
+    for model_name in MODELS:
+        for attempt in range(1, 4):
+            try:
+                print(f"Trying {model_name} (attempt {attempt}/3)...")
+                resp = client.models.generate_content(
+                    model=model_name,
+                    contents=PROMPT,
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                        temperature=0.9,
+                    ),
+                )
+                data = json.loads(resp.text)
+                with open("film.json", "w", encoding="utf-8") as f:
+                    json.dump(data, f, indent=2)
+                print(f"Generated film.json with {model_name}: {data['title']}")
+                return
+            except ServerError as e:
+                last_err = e
+                wait = 5 * attempt
+                print(f"{model_name} returned 503/5xx, waiting {wait}s...")
+                time.sleep(wait)
+            except Exception as e:
+                last_err = e
+                print(f"{model_name} failed ({e}), trying next model...")
+                break
+
+    raise RuntimeError(f"All models failed. Last error: {last_err}")
 
 if __name__ == "__main__":
     main()
