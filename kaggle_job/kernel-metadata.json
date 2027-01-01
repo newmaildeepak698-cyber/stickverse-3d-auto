@@ -21,3 +21,7 @@
   "machine_shape": "NvidiaTeslaT4",
   "dataset_sources": ["deepakvkumar/stickverse-assets"]
 }
+"dataset_sources": [
+  "deepakvkumar/stickverse-assets",
+  "deepakvkumar/stickverse-daily-input"
+]
