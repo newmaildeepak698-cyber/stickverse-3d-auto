@@ -7,21 +7,9 @@
   "is_private": true,
   "enable_gpu": true,
   "enable_internet": true,
-  "machine_shape": "NvidiaTeslaT4"
-}
-{
-  "id": "deepakvkumar/stickverse-blender-render",
-  "title": "StickVerse Blender Render",
-  "code_file": "render.py",
-  "language": "python",
-  "kernel_type": "script",
-  "is_private": true,
-  "enable_gpu": true,
-  "enable_internet": true,
   "machine_shape": "NvidiaTeslaT4",
-  "dataset_sources": ["deepakvkumar/stickverse-assets"]
+  "dataset_sources": [
+    "deepakvkumar/stickverse-assets",
+    "deepakvkumar/stickverse-daily-input"
+  ]
 }
-"dataset_sources": [
-  "deepakvkumar/stickverse-assets",
-  "deepakvkumar/stickverse-daily-input"
-]
